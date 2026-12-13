@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Universal File & GitHub Viewer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background: #0d1117; color: #e6edf3; display: flex; flex-direction: column; min-height: 100vh; }
+  header { background: #161b22; border-bottom: 1px solid #30363d; padding: 14px 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { font-size: 1.15rem; font-weight: 700; color: #58a6ff; display: flex; align-items: center; gap: 8px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; max-width: 760px; }
+  input[type=text] { flex: 1; min-width: 220px; background: #0d1117; border: 1px solid #30363d; color: #e6edf3; padding: 8px 12px; border-radius: 8px; font-size: 0.9rem; }
+  input[type=text]:focus { outline: none; border-color: #58a6ff; }
+  button, .upload-btn { background: #238636; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 0.85rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: 0.15s; white-space: nowrap; }
+  button:hover, .upload-btn:hover { background: #2ea043; }
+  .btn-secondary { background: #21262d; border: 1px solid #30363d; color: #c9d1d9; }
+  .btn-secondary:hover { background: #30363d; }
+  input[type=file] { display: none; }
+  .tabs { background: #161b22; border-bottom: 1px solid #30363d; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; }
+  .tab-group { display: flex; gap: 4px; }
+  .tab { background: transparent; border: none; border-bottom: 2px solid transparent; color: #8b949e; padding: 10px 14px; border-radius: 0; font-size: 0.85rem; }
+  .tab.active { color: #f0f6fc; border-bottom-color: #f78166; }
+  .file-info { font-size: 0.8rem; color: #8b949e; padding: 8px 0; }
+  main { flex: 1; display: flex; flex-direction: column; position: relative; }
+  #dropZone { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 2px dashed #30363d; border-radius: 14px; margin: 20px; padding: 40px 20px; text-align: center; color: #8b949e; transition: 0.2s; }
+  #dropZone.dragover { border-color: #58a6ff; background: rgba(88, 166, 255, 0.08); color: #e6edf3; }
+  #dropZone h2 { color: #e6edf3; margin-bottom: 8px; font-size: 1.2rem; }
+  #dropZone p { font-size: 0.9rem; max-width: 460px; line-height: 1.5; margin-bottom: 16px; }
+  #previewFrame { width: 100%; flex: 1; border: none; background: #fff; display: none; min-height: 75vh; }
+  #codeView { width: 100%; flex: 1; background: #0d1117; color: #e6edf3; padding: 20px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85rem; line-height: 1.5; overflow: auto; white-space: pre-wrap; word-break: break-word; display: none; }
+  #mediaView { flex: 1; display: none; align-items: center; justify-content: center; padding: 24px; background: #090c10; }
+  #mediaView img, #mediaView video { max-width: 100%; max-height: 75vh; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.6); }
+  .error-banner { background: rgba(248, 81, 73, 0.15); border: 1px solid #f85149; color: #ff7b72; padding: 10px 16px; margin: 12px 20px 0; border-radius: 8px; font-size: 0.85rem; display: none; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">Universal File &amp; GitHub Viewer</div>
+    <div class="toolbar">
+      <input type="text" id="urlInput" placeholder="Paste any GitHub file URL (e.g. https://github.com)...">
+      <button id="loadUrlBtn">Load URL</button>
+      <label class="upload-btn btn-secondary">
+        Open Local File
+        <input type="file" id="fileInput">
+      </label>
+    </div>
+  </header>
+
+  <div class="tabs" id="tabBar" style="display:none;">
+    <div class="tab-group">
+      <button class="tab active" id="tabRender">Live Preview</button>
+      <button class="tab" id="tabCode">Source Code</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <span class="file-info" id="fileMeta"></span>
+      <button class="btn-secondary" id="downloadBtn" style="padding:5px 10px;font-size:0.78rem;">Download</button>
+    </div>
+  </div>
+
+  <div class="error-banner" id="errorBox"></div>
+
+  <main>
+    <div id="dropZone">
+      <h2>Drop any file here or paste a GitHub link above</h2>
+      <p>Supports interactive HTML apps, Markdown, JSON, Python/JS code, CSV, images, audio, and video—right in your browser or hosted on GitHub Pages.</p>
+      <label class="upload-btn">
+        Choose File from Device
+        <input type="file" id="fileInput2">
+      </label>
+    </div>
+
+    <iframe id="previewFrame" sandbox="allow-scripts allow-same-origin allow-forms allow-modals"></iframe>
+    <pre id="codeView"></pre>
+    <div id="mediaView"></div>
+  </main>
+
+<script>
+  const urlInput = document.getElementById('urlInput');
+  const loadUrlBtn = document.getElementById('loadUrlBtn');
+  const fileInput = document.getElementById('fileInput');
+  const fileInput2 = document.getElementById('fileInput2');
+  const dropZone = document.getElementById('dropZone');
+  const tabBar = document.getElementById('tabBar');
+  const tabRender = document.getElementById('tabRender');
+  const tabCode = document.getElementById('tabCode');
+  const previewFrame = document.getElementById('previewFrame');
+  const codeView = document.getElementById('codeView');
+  const mediaView = document.getElementById('mediaView');
+  const fileMeta = document.getElementById('fileMeta');
+  const errorBox = document.getElementById('errorBox');
+  const downloadBtn = document.getElementById('downloadBtn');
+
+  let currentContent = '';
+  let currentFilename = 'file.txt';
+  let currentBlobUrl = null;
+  let currentMode = 'render';
+
+  function showError(msg) {
+    errorBox.textContent = msg;
+    errorBox.style.display = msg ? 'block' : 'none';
+  }
+
+  function toRawGitHubUrl(url) {
+    url = url.trim();
+    if (url.includes('github.com') && url.includes('/blob/')) {
+      return url.replace('https://github.com', 'https://githubusercontent.com').replace('/blob/', '/');
+    }
+    return url;
+  }
+
+  function switchTab(mode) {
+    currentMode = mode;
+    tabRender.classList.toggle('active', mode === 'render');
+    tabCode.classList.toggle('active', mode === 'code');
+    if (mode === 'code') {
+      previewFrame.style.display = 'none';
+      mediaView.style.display = 'none';
+      codeView.style.display = 'block';
+    } else {
+      codeView.style.display = 'none';
+      if (mediaView.innerHTML !== '') {
+        mediaView.style.display = 'flex';
+      } else {
+        previewFrame.style.display = 'block';
+      }
+    }
+  }
+
+  tabRender.addEventListener('click', () => switchTab('render'));
+  tabCode.addEventListener('click', () => switchTab('code'));
+
+  downloadBtn.addEventListener('click', () => {
+    if (!currentBlobUrl) return;
+    const a = document.createElement('a');
+    a.href = currentBlobUrl;
+    a.download = currentFilename;
+    a.click();
+  });
+
+  function renderMarkdown(md) {
+    let html = md
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/^### (.*$)/gim, '<h3>$1</h3>')
+      .replace(/^## (.*$)/gim, '<h2>$1</h2>')
+      .replace(/^# (.*$)/gim, '<h1>$1</h1>')
+      .replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>')
+      .replace(/\*(.*?)\*/gim, '<em>$1</em>')
+      .replace(/`([^`]+)`/gim, '<code style="background:#f1f5f9;padding:2px 5px;border-radius:4px;">$1</code>')
+      .replace(/\n/g, '<br>');
+    return `<!DOCTYPE html><html><body style="font-family:sans-serif;max-width:780px;margin:30px auto;padding:0 20px;line-height:1.6;color:#1e293b;">${html}</body></html>`;
+  }
+
+  function renderCsv(csvText) {
+    const rows = csvText.trim().split(/\r?\n/).map(r => r.split(','));
+    let table = '<table border="1" cellspacing="0" cellpadding="8" style="border-collapse:collapse;font-family:sans-serif;font-size:14px;width:100%;">';
+    rows.forEach((row, idx) => {
+      const tag = idx === 0 ? 'th' : 'td';
+      const bg = idx === 0 ? 'background:#f1f5f9;' : '';
+      table += `<tr style="${bg}">` + row.map(c => `<${tag}>${c.replace(/</g,'&lt;')}</${tag}>`).join('') + '</tr>';
+    });
+    table += '</table>';
+    return `<!DOCTYPE html><html><body style="padding:20px;">${table}</body></html>`;
+  }
+
+  function displayLoadedFile(name, blob, textContent = null) {
+    showError('');
+    dropZone.style.display = 'none';
+    tabBar.style.display = 'flex';
+    currentFilename = name;
+    if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+    currentBlobUrl = URL.createObjectURL(blob);
+
+    const ext = name.split('.').pop().toLowerCase();
+    fileMeta.textContent = `${name} (${(blob.size / 1024).toFixed(1)} KB)`;
+
+    previewFrame.style.display = 'none';
+    codeView.style.display = 'none';
+    mediaView.style.display = 'none';
+    mediaView.innerHTML = '';
+
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) {
+      const img = document.createElement('img');
+      img.src = currentBlobUrl;
+      mediaView.appendChild(img);
+      mediaView.style.display = 'flex';
+      codeView.textContent = textContent || '[Binary Image File]';
+      switchTab('render');
+    } else if (['mp4', 'webm', 'mov'].includes(ext)) {
+      const vid = document.createElement('video');
+      vid.src = currentBlobUrl;
+      vid.controls = true;
+      vid.autoplay = true;
+      mediaView.appendChild(vid);
+      mediaView.style.display = 'flex';
+      codeView.textContent = '[Binary Video File]';
+      switchTab('render');
+    } else if (['mp3', 'wav', 'ogg'].includes(ext)) {
+      const aud = document.createElement('audio');
+      aud.src = currentBlobUrl;
+      aud.controls = true;
+      mediaView.appendChild(aud);
+      mediaView.style.display = 'flex';
